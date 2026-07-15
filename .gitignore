@@ -15,3 +15,8 @@ node_modules
 
 #!.yarn/cache
 .pnp.*
+
+dist
+.testdata
+*.log
+.DS_Store
