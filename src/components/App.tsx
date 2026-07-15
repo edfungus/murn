@@ -18,6 +18,7 @@ import { useHistory } from '../lib/useHistory.ts';
 import { Preview } from './Preview.tsx';
 
 const DEFAULT_BG = '#5EEAD4';
+const DEFAULT_DISC = '#F43F5E';
 const EXPORT_SIZE = 1080;
 const EXPORT_FPS = 30;
 const EXPORT_BITRATE = 10_000_000;
@@ -42,6 +43,9 @@ type Doc = {
   artistMark: string;
   bgHex: string;
   harmony: HarmonyId;
+  /** Anchor hue for the 'custom' harmony. Kept even when another harmony is active,
+   *  so flipping away and back doesn't lose your pick. */
+  discHex: string;
   engineId: EngineId;
   tuning: Tuning;
   reseed: number;
@@ -53,6 +57,7 @@ const INITIAL_DOC: Doc = {
   artistMark: '',
   bgHex: DEFAULT_BG,
   harmony: 'complement',
+  discHex: DEFAULT_DISC,
   engineId: 'domainWarp',
   tuning: NEUTRAL_TUNING,
   reseed: 0,
@@ -61,7 +66,7 @@ const INITIAL_DOC: Doc = {
 
 export function App() {
   const { state: doc, set, undo, redo, canUndo, canRedo } = useHistory<Doc>(INITIAL_DOC);
-  const { title, artistMark, bgHex, harmony, engineId, tuning, reseed, rpm } = doc;
+  const { title, artistMark, bgHex, harmony, discHex, engineId, tuning, reseed, rpm } = doc;
 
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
@@ -144,6 +149,7 @@ export function App() {
           title,
           bgHex,
           harmony,
+          discHex,
           tuning,
           features,
           reseed,
@@ -170,7 +176,9 @@ export function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [features, engineId, title, bgHex, harmony, tuning, reseed]);
+    // discHex only matters to the 'custom' harmony; listing it unconditionally would
+    // regenerate on every picker drag even when nothing downstream reads it.
+  }, [features, engineId, title, bgHex, harmony, harmony === 'custom' ? discHex : '', tuning, reseed]);
 
   const composition = useMemo(
     () => ({
@@ -400,6 +408,39 @@ export function App() {
                 </button>
               ))}
             </div>
+
+            {harmony === 'custom' && (
+              <div className="color-row">
+                <input
+                  type="color"
+                  className="swatch"
+                  value={discHex}
+                  disabled={exporting}
+                  onChange={(e) => set({ discHex: e.target.value }, 'disc')}
+                />
+                <input
+                  className="input mono"
+                  value={discHex.toUpperCase()}
+                  disabled={exporting}
+                  onChange={(e) => {
+                    const v = e.target.value.trim();
+                    if (/^#?[0-9a-fA-F]{0,6}$/.test(v)) {
+                      set({ discHex: v.startsWith('#') ? v : `#${v}` }, 'disc');
+                    }
+                  }}
+                />
+              </div>
+            )}
+
+            {/* What the rules actually produced. Makes Custom legible: you can see
+                your hue arriving while lightness and chroma get normalised. */}
+            {art && (
+              <div className="palette" title={art.palette.hexes.join('  ')}>
+                {art.palette.hexes.map((hex, i) => (
+                  <span key={`${hex}-${i}`} style={{ background: hex }} />
+                ))}
+              </div>
+            )}
           </Field>
 
           <Field label="Technique" hint="Same song, same colours — only the method changes.">

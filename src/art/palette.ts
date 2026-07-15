@@ -49,16 +49,21 @@ export const SIGNATURE = {
  * wheel plus how wide the fan is allowed to open — close-hue harmonies need a
  * tighter fan or they wrap round and collide with the background.
  */
-export type HarmonyId = 'complement' | 'split' | 'triad' | 'analogous' | 'mono';
+export type HarmonyId = 'complement' | 'split' | 'triad' | 'analogous' | 'mono' | 'custom';
 
 export type Harmony = {
   id: HarmonyId;
   name: string;
   blurb: string;
-  /** Degrees from the background hue. */
+  /** Degrees from the background hue. Ignored when `custom` is set. */
   offset: number;
   /** Multiplier on SIGNATURE.spread. */
   spreadScale: number;
+  /**
+   * Takes its anchor hue from an explicit colour instead of the background, and
+   * skips the key rotation so the picked hue lands exactly where you put it.
+   */
+  custom?: boolean;
 };
 
 export const HARMONIES: Harmony[] = [
@@ -97,6 +102,14 @@ export const HARMONIES: Harmony[] = [
     offset: 0,
     spreadScale: 0.2,
   },
+  {
+    id: 'custom',
+    name: 'Custom',
+    blurb: 'Your hue, exactly. Lightness and saturation still follow the house rules.',
+    offset: 0,
+    spreadScale: 0.5,
+    custom: true,
+  },
 ];
 
 export const HARMONY_BY_ID = Object.fromEntries(HARMONIES.map((h) => [h.id, h])) as Record<
@@ -118,6 +131,7 @@ export type Palette = {
 export function buildPalette(
   bgHex: string,
   harmonyId: HarmonyId,
+  discHex: string,
   features: AudioFeatures,
   rng: Rng,
 ): Palette {
@@ -128,8 +142,20 @@ export function buildPalette(
   // Rule 1: anchor at the harmony's exact interval from the background. The song's
   // key rotates it a little, so two songs on the same background still differ — but
   // only within a fifth of the wheel, so the relationship still reads as intentional.
+  //
+  // Both draws happen unconditionally, even when Custom ignores them: the rng stream
+  // has to stay aligned across harmonies so switching one changes the hue and nothing
+  // else about the picture.
   const keyRotation = (features.dominantPitch / 12) * 60 - 30;
-  const anchorHue = (bg.h + harmony.offset + keyRotation + rng.range(-8, 8) + 360) % 360;
+  const jitter = rng.range(-8, 8);
+
+  // Custom takes the hue you picked verbatim — no key rotation, no jitter. Nudging
+  // a hand-picked colour would defeat the point of picking it. Only the hue is used;
+  // rules 2-5 still own the fan, lightness and chroma, so a custom disc still belongs
+  // to the same family as the rest.
+  const anchorHue = harmony.custom
+    ? rgbToOklch(hexToRgb(discHex)).h
+    : (bg.h + harmony.offset + keyRotation + jitter + 360) % 360;
 
   // Rule 2: noisier tracks fan wider; pure tonal tracks stay tighter around the
   // anchor — but never below the floor, so nothing comes out single-hued. The

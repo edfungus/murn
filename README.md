@@ -50,9 +50,16 @@ in OKLCH, so equal numbers mean equal perceived lightness.
 | Triad | 120° | Bold but balanced. |
 | Analogous | 44° | Neighbouring hues. Calm and supportive. |
 | Mono | 0° | The background's own hue, separated by lightness. |
+| Custom | your pick | Your hue, exactly — ignores the background. |
 
 Close-hue harmonies get a tighter fan (or they'd wrap into the background) and lean on
 the lightness-separation rule to stay readable.
+
+**Custom** takes only the *hue* from your colour — rules 2-5 still own the fan,
+lightness and chroma, so a hand-picked disc still belongs to the same family as the
+rest of your songs. Pick a near-black navy and you get a vivid mid-lightness navy; pick
+a garish pure green and it gets pulled back into the chroma band. The palette strip
+under the picker shows what the rules actually produced.
 
 Want a different house style? Change `SIGNATURE` in that file and every song moves
 together.

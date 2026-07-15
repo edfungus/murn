@@ -372,6 +372,20 @@ body {
   cursor: not-allowed;
 }
 
+/* --- Resolved palette strip --- */
+
+.palette {
+  display: flex;
+  height: 16px;
+  border-radius: 4px;
+  overflow: hidden;
+  border: 1px solid var(--line);
+}
+
+.palette span {
+  flex: 1;
+}
+
 /* --- Variation sliders --- */
 
 .tuning {

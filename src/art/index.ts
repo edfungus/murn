@@ -37,6 +37,8 @@ export type ArtRequest = {
   title: string;
   bgHex: string;
   harmony: HarmonyId;
+  /** Anchor hue for the 'custom' harmony; ignored by the others. */
+  discHex: string;
   tuning: Tuning;
   features: AudioFeatures;
   reseed: number;
@@ -56,6 +58,7 @@ export async function generateArt({
   title,
   bgHex,
   harmony,
+  discHex,
   tuning,
   features,
   reseed,
@@ -68,7 +71,7 @@ export async function generateArt({
 
   // Palette and engine draw from separate streams so that switching engines keeps
   // the colours identical — you're comparing techniques, not two random pictures.
-  const palette = buildPalette(bgHex, harmony, features, makeRng(seed));
+  const palette = buildPalette(bgHex, harmony, discHex, features, makeRng(seed));
   const rng = makeRng(mixSeed(seed, hashString(engineId)));
 
   // Auto: let the seed pick, so reseeding walks through structurally different
