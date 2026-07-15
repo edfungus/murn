@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeAudio, decodeAudioFile, pitchName, type AudioFeatures } from '../audio/analyze.ts';
 import { ENGINES, generateArt, type ArtResult, type EngineId } from '../art/index.ts';
 import { checkSupport, downloadBlob, exportMp4, slugify } from '../export/encode.ts';
+import { useHistory } from '../lib/useHistory.ts';
 import { Preview } from './Preview.tsx';
 
 const DEFAULT_BG = '#5EEAD4';
@@ -16,13 +17,35 @@ type Status =
   | { kind: 'exporting'; progress: number }
   | { kind: 'error'; message: string };
 
+/**
+ * Everything undo covers. The artwork is a pure function of these values (plus the
+ * audio), so restoring them restores the exact picture — no bitmap snapshots needed.
+ *
+ * The loaded audio file is deliberately outside history: undoing back past a file
+ * swap would mean re-decoding, and it isn't what you want when reaching for undo
+ * after a reseed.
+ */
+type Doc = {
+  title: string;
+  artistMark: string;
+  bgHex: string;
+  engineId: EngineId;
+  reseed: number;
+  rpm: number;
+};
+
+const INITIAL_DOC: Doc = {
+  title: 'Untitled',
+  artistMark: '',
+  bgHex: DEFAULT_BG,
+  engineId: 'domainWarp',
+  reseed: 0,
+  rpm: 24,
+};
+
 export function App() {
-  const [title, setTitle] = useState('Untitled');
-  const [artistMark, setArtistMark] = useState('');
-  const [bgHex, setBgHex] = useState(DEFAULT_BG);
-  const [rpm, setRpm] = useState(24);
-  const [engineId, setEngineId] = useState<EngineId>('domainWarp');
-  const [reseed, setReseed] = useState(0);
+  const { state: doc, set, undo, redo, canUndo, canRedo } = useHistory<Doc>(INITIAL_DOC);
+  const { title, artistMark, bgHex, engineId, reseed, rpm } = doc;
 
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
@@ -49,6 +72,22 @@ export function App() {
 
   useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl); }, [audioUrl]);
 
+  // ⌘Z / ⌘⇧Z. This deliberately overrides the browser's native text-field undo:
+  // the title lives in our history too, so one stack covers every control.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod || e.key.toLowerCase() !== 'z') return;
+      // Mid-export the encoder is drawing the current artwork; don't move under it.
+      if (exportingRef.current) return;
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
+
   const onFile = useCallback(async (file: File) => {
     setStatus({ kind: 'analyzing' });
     setArt(null);
@@ -63,7 +102,7 @@ export function App() {
       setAudioBuffer(buffer);
       setFeatures(f);
       if (title === 'Untitled' || !title.trim()) {
-        setTitle(file.name.replace(/\.[^.]+$/, ''));
+        set({ title: file.name.replace(/\.[^.]+$/, '') });
       }
       setStatus({ kind: 'idle' });
     } catch (err) {
@@ -72,7 +111,7 @@ export function App() {
         message: err instanceof Error ? err.message : 'Could not read that audio file.',
       });
     }
-  }, [title]);
+  }, [title, set]);
 
   // Regenerate whenever anything the fingerprint depends on changes.
   useEffect(() => {
@@ -180,6 +219,26 @@ export function App() {
           murn
         </div>
         <p className="tagline">Spinning record videos, fingerprinted from your audio.</p>
+        <div className="history">
+          <button
+            className="btn small"
+            type="button"
+            onClick={undo}
+            disabled={!canUndo || exporting}
+            title="Undo (⌘Z)"
+          >
+            ↶ Undo
+          </button>
+          <button
+            className="btn small"
+            type="button"
+            onClick={redo}
+            disabled={!canRedo || exporting}
+            title="Redo (⇧⌘Z)"
+          >
+            Redo ↷
+          </button>
+        </div>
       </header>
 
       <main className="layout">
@@ -236,7 +295,7 @@ export function App() {
               className="input"
               value={title}
               disabled={exporting}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => set({ title: e.target.value }, 'title')}
             />
           </Field>
 
@@ -246,7 +305,7 @@ export function App() {
               value={artistMark}
               placeholder="your name"
               disabled={exporting}
-              onChange={(e) => setArtistMark(e.target.value)}
+              onChange={(e) => set({ artistMark: e.target.value }, 'mark')}
             />
           </Field>
 
@@ -257,7 +316,7 @@ export function App() {
                 className="swatch"
                 value={bgHex}
                 disabled={exporting}
-                onChange={(e) => setBgHex(e.target.value)}
+                onChange={(e) => set({ bgHex: e.target.value }, 'bg')}
               />
               <input
                 className="input mono"
@@ -266,7 +325,7 @@ export function App() {
                 onChange={(e) => {
                   const v = e.target.value.trim();
                   if (/^#?[0-9a-fA-F]{0,6}$/.test(v)) {
-                    setBgHex(v.startsWith('#') ? v : `#${v}`);
+                    set({ bgHex: v.startsWith('#') ? v : `#${v}` }, 'bg');
                   }
                 }}
               />
@@ -280,7 +339,7 @@ export function App() {
                   key={e.id}
                   type="button"
                   className={`engine ${engineId === e.id ? 'active' : ''}`}
-                  onClick={() => setEngineId(e.id)}
+                  onClick={() => set({ engineId: e.id })}
                   disabled={!features || exporting}
                   title={e.blurb}
                 >
@@ -296,7 +355,7 @@ export function App() {
               <button
                 className="btn wide"
                 type="button"
-                onClick={() => setReseed((r) => r + 1)}
+                onClick={() => set({ reseed: reseed + 1 })}
                 disabled={!features || busy || exporting}
               >
                 Reseed ↻
@@ -313,7 +372,8 @@ export function App() {
               min={4}
               max={78}
               value={rpm}
-              onChange={(e) => setRpm(Number(e.target.value))}
+              disabled={exporting}
+              onChange={(e) => set({ rpm: Number(e.target.value) }, 'rpm')}
               className="range"
             />
           </Field>

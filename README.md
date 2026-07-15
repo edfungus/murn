@@ -22,6 +22,12 @@ heard. Those numbers, plus the title and background colour, are hashed into a se
 Same song in, same picture out, every time. The **Reseed** button is the only thing
 that moves it.
 
+Because the art is a pure function of that state, **undo** (⌘Z / ⇧⌘Z, or the
+buttons top-right) restores the exact previous artwork without storing any bitmaps —
+so you can reseed and reroll freely and always get back the one you liked. Typing and
+slider drags collapse into single history entries; reseeds and engine switches each
+get their own. History is disabled mid-export.
+
 **2. Palette** (`src/art/palette.ts`) — this is the part that makes them yours. The
 rules never change:
 

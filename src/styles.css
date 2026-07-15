@@ -58,6 +58,12 @@ body {
   font-size: 13px;
 }
 
+.history {
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+}
+
 .layout {
   flex: 1;
   display: grid;
@@ -282,6 +288,11 @@ body {
 
 .btn.wide {
   flex: 1;
+}
+
+.btn.small {
+  padding: 6px 11px;
+  font-size: 12px;
 }
 
 .btn.primary {
