@@ -18,6 +18,22 @@ export const LAYOUT = {
   markOpacity: 0.38,
 } as const;
 
+/**
+ * Disc speed is logarithmic: 4 rpm sits at the slider's midpoint and 10 is the
+ * ceiling, which forces the floor to 1.6 (since 1.6 x 10 = 4^2). A linear slider
+ * can't put 4 in the middle of a range topping out at 10 without going negative,
+ * and log spacing also gives the fine control down at the slow end, where small
+ * changes actually read.
+ */
+export const RPM = { min: 1.6, max: 10, default: 4 } as const;
+
+/** Slider position (0..1) -> rpm. */
+export const rpmFromSlider = (t: number) => RPM.min * (RPM.max / RPM.min) ** t;
+
+/** rpm -> slider position (0..1). */
+export const rpmToSlider = (rpm: number) =>
+  Math.log(rpm / RPM.min) / Math.log(RPM.max / RPM.min);
+
 export type Composition = {
   size: number;
   bgHex: string;

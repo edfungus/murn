@@ -1,11 +1,11 @@
 import { featureDigest, type AudioFeatures } from '../audio/analyze.ts';
 import { hashString, makeRng, mixSeed } from '../lib/rng.ts';
-import { buildPalette, type Palette } from './palette.ts';
+import { buildPalette, type HarmonyId, type Palette } from './palette.ts';
 import { domainWarp } from './engines/domainWarp.ts';
 import { flowField } from './engines/flowField.ts';
 import { metaballs } from './engines/metaballs.ts';
 import { reactionDiffusion } from './engines/reactionDiffusion.ts';
-import type { Engine, EngineId } from './types.ts';
+import type { Engine, EngineId, Tuning } from './types.ts';
 
 export const ENGINES: Engine[] = [domainWarp, metaballs, flowField, reactionDiffusion];
 export const ENGINE_BY_ID = Object.fromEntries(ENGINES.map((e) => [e.id, e])) as Record<
@@ -36,6 +36,8 @@ export type ArtRequest = {
   engineId: EngineId;
   title: string;
   bgHex: string;
+  harmony: HarmonyId;
+  tuning: Tuning;
   features: AudioFeatures;
   reseed: number;
   size?: number;
@@ -45,25 +47,36 @@ export type ArtResult = {
   bitmap: ImageBitmap;
   palette: Palette;
   seed: number;
+  /** The variant actually used, after resolving -1 (auto) against the seed. */
+  variant: number;
 };
 
 export async function generateArt({
   engineId,
   title,
   bgHex,
+  harmony,
+  tuning,
   features,
   reseed,
   size = DISC_SIZE,
 }: ArtRequest): Promise<ArtResult> {
   const seed = fingerprintSeed(title, bgHex, features, reseed);
 
-  // Palette and engine draw from separate streams so that switching engines keeps
-  // the colours identical — you're comparing techniques, not two random pictures.
-  const palette = buildPalette(bgHex, features, makeRng(seed));
-  const rng = makeRng(mixSeed(seed, hashString(engineId)));
-
   const engine = ENGINE_BY_ID[engineId];
   if (!engine) throw new Error(`Unknown engine: ${engineId}`);
+
+  // Palette and engine draw from separate streams so that switching engines keeps
+  // the colours identical — you're comparing techniques, not two random pictures.
+  const palette = buildPalette(bgHex, harmony, features, makeRng(seed));
+  const rng = makeRng(mixSeed(seed, hashString(engineId)));
+
+  // Auto: let the seed pick, so reseeding walks through structurally different
+  // looks rather than only re-jittering the current one.
+  const variant =
+    tuning.variant >= 0 && tuning.variant < engine.variants.length
+      ? tuning.variant
+      : Math.floor(rng.next() * engine.variants.length);
 
   const bitmap = await engine.render({
     size,
@@ -71,10 +84,14 @@ export async function generateArt({
     features,
     rng,
     seedFloat: (seed % 100000) / 1000,
+    tuning,
+    variant,
   });
 
-  return { bitmap, palette, seed };
+  return { bitmap, palette, seed, variant };
 }
 
-export type { Engine, EngineId } from './types.ts';
-export type { Palette } from './palette.ts';
+export type { Engine, EngineId, Tuning } from './types.ts';
+export { NEUTRAL_TUNING, TUNING_SLIDERS } from './types.ts';
+export type { Palette, Harmony, HarmonyId } from './palette.ts';
+export { HARMONIES } from './palette.ts';

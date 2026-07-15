@@ -331,6 +331,80 @@ body {
   accent-color: var(--accent);
 }
 
+/* A slider sitting at its neutral default shouldn't shout for attention. */
+.range.neutral {
+  accent-color: #4a4a55;
+}
+
+/* --- Chips (harmony, style) --- */
+
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chip {
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  padding: 5px 11px;
+  color: var(--muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+  transition: border-color 0.12s, color 0.12s, background 0.12s;
+}
+
+.chip:hover:not(:disabled) {
+  border-color: #45454f;
+  color: var(--text);
+}
+
+.chip.active {
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 12%, var(--panel-2));
+  color: var(--text);
+}
+
+.chip:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+/* --- Variation sliders --- */
+
+.tuning {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.tune-row {
+  display: grid;
+  grid-template-columns: 74px 1fr 38px;
+  align-items: center;
+  gap: 8px;
+}
+
+.tune-row label {
+  font-size: 11.5px;
+  color: var(--muted);
+  cursor: help;
+}
+
+.tune-row code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  color: var(--muted);
+  text-align: right;
+}
+
+.tuning .btn.small {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
 /* --- Fingerprint --- */
 
 .fingerprint {

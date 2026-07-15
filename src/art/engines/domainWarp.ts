@@ -4,12 +4,16 @@
  * Inigo Quilez's technique (https://iquilezles.org/articles/warp/). Feeding noise
  * back through itself as a coordinate offset produces the smoky, marbled, liquid
  * look that plain fbm never gets to. This is the closest engine to the reference.
+ *
+ * The variants change how the noise is folded before it's warped, which alters the
+ * character far more than any parameter can: smooth billows vs sharp veins vs
+ * cellular clumps.
  */
 
 import { bindQuad, compile, createGl, drawQuad, setUniforms } from '../gl.ts';
 import { HEADER, NOISE, PALETTE } from '../glsl.ts';
 import { paletteToFloats } from '../palette.ts';
-import { toBitmap, type Engine, type EngineContext } from '../types.ts';
+import { span, toBitmap, tune, type Engine, type EngineContext } from '../types.ts';
 
 const FRAG = `${HEADER}
 ${NOISE}
@@ -23,6 +27,35 @@ uniform float uOctaves;
 uniform float uGain;
 uniform float uContrast;
 uniform float uGrain;
+uniform float uVariant;
+uniform float uLayers;
+
+// Each variant reshapes the basic noise before it gets warped.
+//   0 smooth   — plain fbm, soft billows
+//   1 ridged   — 1-|n|, sharp veins and creases
+//   2 folded   — |n|, wispy smoke with dark seams
+//   3 cellular — quantised into terraced bands
+float shaped(vec2 p, int oct, float gain) {
+  int v = int(uVariant);
+  if (v == 1) {
+    float sum = 0.0, amp = 1.0, norm = 0.0;
+    vec2 q = p;
+    for (int i = 0; i < 8; i++) {
+      if (i >= oct) break;
+      sum += amp * (1.0 - abs(snoise(q)));
+      norm += amp;
+      amp *= gain;
+      q *= 2.0;
+    }
+    return (sum / norm) * 2.0 - 1.0;
+  }
+  if (v == 2) return abs(fbm(p, oct, 2.0, gain)) * 2.0 - 1.0;
+  if (v == 3) {
+    float n = fbm(p, oct, 2.0, gain);
+    return floor(n * 5.0) / 5.0; // terracing
+  }
+  return fbm(p, oct, 2.0, gain);
+}
 
 void main() {
   vec2 uv = vUv;
@@ -38,16 +71,26 @@ void main() {
   vec2 p = centered * uScale + uSeed * 13.7;
   int oct = int(uOctaves);
 
-  // Three chained layers: q warps r, r warps the final lookup.
+  // Chained warp layers: q warps r, r warps the final lookup. More layers means a
+  // more dissolved, liquid result.
   vec2 q = vec2(
-    fbm(p + vec2(0.0, 0.0), oct, 2.0, uGain),
-    fbm(p + vec2(5.2, 1.3), oct, 2.0, uGain)
+    shaped(p + vec2(0.0, 0.0), oct, uGain),
+    shaped(p + vec2(5.2, 1.3), oct, uGain)
   );
-  vec2 r = vec2(
-    fbm(p + uWarp * q + vec2(1.7, 9.2), oct, 2.0, uGain),
-    fbm(p + uWarp * q + vec2(8.3, 2.8), oct, 2.0, uGain)
-  );
-  float f = fbm(p + uWarp * r, oct, 2.0, uGain);
+  vec2 r = q;
+  if (uLayers > 1.5) {
+    r = vec2(
+      shaped(p + uWarp * q + vec2(1.7, 9.2), oct, uGain),
+      shaped(p + uWarp * q + vec2(8.3, 2.8), oct, uGain)
+    );
+  }
+  if (uLayers > 2.5) {
+    r = vec2(
+      shaped(p + uWarp * r + vec2(3.1, 4.4), oct, uGain),
+      shaped(p + uWarp * r + vec2(6.7, 1.9), oct, uGain)
+    );
+  }
+  float f = shaped(p + uWarp * r, oct, uGain);
 
   float t = clamp((f * 0.5 + 0.5 - 0.5) * uContrast + 0.5, 0.0, 1.0);
   vec3 col = paletteAt(t);
@@ -68,26 +111,36 @@ export const domainWarp: Engine = {
   id: 'domainWarp',
   name: 'Domain warp',
   blurb: 'Smoky marbled fields. Noise fed through itself — the most liquid of the four.',
+  variants: ['Smooth', 'Ridged', 'Folded', 'Terraced'],
 
-  async render({ size, palette, features, rng, seedFloat }: EngineContext) {
+  async render({ size, palette, features, rng, seedFloat, tuning, variant }: EngineContext) {
     const { gl, canvas } = createGl(size);
     const prog = compile(gl, FRAG);
     gl.useProgram(prog);
     bindQuad(gl, prog);
 
     // Brighter songs get finer detail; bassy songs get broad slow shapes.
-    const scale = 1.4 + features.centroid * 3.2 + rng.range(-0.3, 0.3);
+    const detail = tune(features.centroid * 0.75 + rng.range(0, 0.2), tuning.detail);
     // Noisy/dynamic tracks warp harder, so they come out more turbulent.
-    const warp = 2.0 + features.flatness * 3.5 + features.dynamics * 2.0 + rng.range(-0.5, 0.8);
+    const turb = tune(
+      features.flatness * 0.5 + features.dynamics * 0.3 + rng.range(0, 0.2),
+      tuning.turbulence,
+    );
+    const complexity = tune(0.3 + features.bands.high * 0.4 + rng.range(0, 0.3), tuning.complexity);
+    const contrast = tune(0.35 + features.dynamics * 0.4 + rng.range(0, 0.2), tuning.contrast);
 
     setUniforms(gl, prog, {
       uSeed: seedFloat,
-      uScale: scale,
-      uWarp: warp,
-      uSwirl: rng.range(-3.5, 3.5) * (0.4 + features.rms),
-      uOctaves: rng.int(4, 6),
-      uGain: 0.45 + features.bands.high * 0.25 + rng.range(-0.04, 0.04),
-      uContrast: 1.0 + features.dynamics * 0.9,
+      uScale: span(1.1, 7.0, detail),
+      uWarp: span(0.8, 8.0, turb),
+      uSwirl: rng.range(-4, 4) * (0.4 + features.rms),
+      uOctaves: Math.round(span(2, 7, complexity)),
+      uGain: span(0.35, 0.62, complexity),
+      uContrast: span(0.7, 2.6, contrast),
+      // More warp layers dissolve the structure further; picked from the seed so
+      // reseeding restructures rather than only re-jittering.
+      uLayers: rng.int(1, 3),
+      uVariant: variant,
       uGrain: 0.035,
       uPalette: paletteToFloats(palette),
     });

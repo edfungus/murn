@@ -31,14 +31,28 @@ get their own. History is disabled mid-export.
 **2. Palette** (`src/art/palette.ts`) — this is the part that makes them yours. The
 rules never change:
 
-- the disc is always anchored on the **complement of the background**
+- the disc is anchored on the background hue at the **harmony**'s exact interval
 - hues always fan out **symmetrically** around that anchor
 - lightness always sits in `[0.42, 0.80]`, chroma in `[0.10, 0.21]` — always vivid,
   never muddy, never pastel
+- the disc always clears the background by `minLSeparation` in lightness
 
 The song only nudges values *within* those bands: its key rotates the anchor a little,
 its texture opens or closes the fan, its punch drives saturation. Colour maths is done
 in OKLCH, so equal numbers mean equal perceived lightness.
+
+**Disc colour** picks the harmony — how the disc relates to the background:
+
+| Harmony | Interval | Feel |
+| --- | --- | --- |
+| Complement | 180° | Opposite the background. Maximum pop. |
+| Split | 180°, wide fan | Straddles the complement. Pop, but multicoloured. |
+| Triad | 120° | Bold but balanced. |
+| Analogous | 44° | Neighbouring hues. Calm and supportive. |
+| Mono | 0° | The background's own hue, separated by lightness. |
+
+Close-hue harmonies get a tighter fan (or they'd wrap into the background) and lean on
+the lightness-separation rule to stay readable.
 
 Want a different house style? Change `SIGNATURE` in that file and every song moves
 together.
@@ -47,12 +61,21 @@ together.
 between them keeps the colours identical, so you're comparing techniques rather than
 rerolling:
 
-| Engine | Look | How |
-| --- | --- | --- |
-| Domain warp | Smoky, marbled, liquid | Fragment shader, `fbm(p + fbm(p + fbm(p)))` |
-| Metaballs | Soft lava-lamp blobs | Fragment shader, gaussian fields |
-| Flow field | Brushed paint, combed fur | 2D canvas, ~3k particles leaving trails |
-| Reaction-diffusion | Coral, spots, whorls | WebGL ping-pong, 2400 Gray-Scott steps |
+| Engine | Look | How | Styles |
+| --- | --- | --- | --- |
+| Domain warp | Smoky, marbled, liquid | Fragment shader, `fbm(p + fbm(p + fbm(p)))` | Smooth, Ridged, Folded, Terraced |
+| Metaballs | Soft lava-lamp blobs | Fragment shader, gaussian fields | Solid, Contour, Ripple, Voids |
+| Flow field | Brushed paint, combed fur | 2D canvas, particles leaving trails | Silk, Weave, Vortex, Scatter |
+| Reaction-diffusion | Coral, spots, whorls | WebGL ping-pong Gray-Scott | 7 feed/kill presets |
+
+**Style** switches between *structurally* different modes — the maths changes, not just
+the numbers, so Ridged and Terraced don't read as the same picture rerolled. On **Auto**
+the seed picks, so reseeding walks through styles rather than only re-jittering one.
+
+**Variation** exposes four knobs — Detail, Complexity, Turbulence, Contrast. They're
+*nudges*, not absolutes: centre means "whatever the song asked for", +1 pushes to the
+top of the engine's range and −1 to the bottom (`tune()` in `src/art/types.ts`). So the
+audio stays in charge until you take over, and every slider has an obvious neutral.
 
 **4. Export** (`src/export/encode.ts`) — frames are drawn to an `OffscreenCanvas` and
 fed to a hardware H.264 encoder via WebCodecs, muxed with AAC into an MP4 by
@@ -71,3 +94,6 @@ size, type placement, mark opacity. Constant across every video by design.
 - Instagram's feed caps video at 60s; Reels go to 90s. Longer tracks export in full,
   and Instagram will trim them.
 - Output is 1080×1080 at 30fps, ~10 Mbps.
+- Disc speed is logarithmic — 4 rpm sits mid-slider, 10 is the ceiling, 1.6 the floor
+  (`RPM` in `src/render/compose.ts`). Log spacing puts the fine control at the slow end,
+  where small changes actually read.

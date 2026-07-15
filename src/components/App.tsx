@@ -1,7 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { analyzeAudio, decodeAudioFile, pitchName, type AudioFeatures } from '../audio/analyze.ts';
-import { ENGINES, generateArt, type ArtResult, type EngineId } from '../art/index.ts';
+import {
+  ENGINES,
+  ENGINE_BY_ID,
+  HARMONIES,
+  NEUTRAL_TUNING,
+  TUNING_SLIDERS,
+  generateArt,
+  type ArtResult,
+  type EngineId,
+  type HarmonyId,
+  type Tuning,
+} from '../art/index.ts';
 import { checkSupport, downloadBlob, exportMp4, slugify } from '../export/encode.ts';
+import { RPM, rpmFromSlider, rpmToSlider } from '../render/compose.ts';
 import { useHistory } from '../lib/useHistory.ts';
 import { Preview } from './Preview.tsx';
 
@@ -29,7 +41,9 @@ type Doc = {
   title: string;
   artistMark: string;
   bgHex: string;
+  harmony: HarmonyId;
   engineId: EngineId;
+  tuning: Tuning;
   reseed: number;
   rpm: number;
 };
@@ -38,14 +52,16 @@ const INITIAL_DOC: Doc = {
   title: 'Untitled',
   artistMark: '',
   bgHex: DEFAULT_BG,
+  harmony: 'complement',
   engineId: 'domainWarp',
+  tuning: NEUTRAL_TUNING,
   reseed: 0,
-  rpm: 24,
+  rpm: RPM.default,
 };
 
 export function App() {
   const { state: doc, set, undo, redo, canUndo, canRedo } = useHistory<Doc>(INITIAL_DOC);
-  const { title, artistMark, bgHex, engineId, reseed, rpm } = doc;
+  const { title, artistMark, bgHex, harmony, engineId, tuning, reseed, rpm } = doc;
 
   const [audioFile, setAudioFile] = useState<File | null>(null);
   const [audioBuffer, setAudioBuffer] = useState<AudioBuffer | null>(null);
@@ -123,7 +139,15 @@ export function App() {
     const timer = setTimeout(async () => {
       setStatus({ kind: 'generating' });
       try {
-        const result = await generateArt({ engineId, title, bgHex, features, reseed });
+        const result = await generateArt({
+          engineId,
+          title,
+          bgHex,
+          harmony,
+          tuning,
+          features,
+          reseed,
+        });
         if (cancelled || token !== genToken.current) {
           result.bitmap.close();
           return;
@@ -146,7 +170,7 @@ export function App() {
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [features, engineId, title, bgHex, reseed]);
+  }, [features, engineId, title, bgHex, harmony, tuning, reseed]);
 
   const composition = useMemo(
     () => ({
@@ -159,6 +183,32 @@ export function App() {
     }),
     [bgHex, title, artistMark, art, rpm],
   );
+
+  // `tuning` is nested, so history compares it by reference — rebuilding it with an
+  // unchanged value would push an entry that undoes to nothing visible. These guards
+  // keep every history entry a real change.
+  const selectEngine = (id: EngineId) => {
+    if (engineId === id) return;
+    // Variant indices don't carry across engines (7 presets vs 4 modes), so drop
+    // back to auto rather than pointing at a style the new engine doesn't have.
+    set({ engineId: id, tuning: { ...tuning, variant: -1 } });
+  };
+
+  const selectVariant = (v: number) => {
+    if (tuning.variant === v) return;
+    set({ tuning: { ...tuning, variant: v } });
+  };
+
+  const setTune = (key: keyof Tuning, value: number) => {
+    if (tuning[key] === value) return;
+    set({ tuning: { ...tuning, [key]: value } }, key);
+  };
+
+  // Which style Auto landed on, so the chip can show it rather than just "Auto".
+  const variantName =
+    art && ENGINE_BY_ID[engineId].variants[art.variant]
+      ? ENGINE_BY_ID[engineId].variants[art.variant]
+      : '';
 
   const togglePlay = useCallback(() => {
     const el = audioRef.current;
@@ -309,7 +359,7 @@ export function App() {
             />
           </Field>
 
-          <Field label="Background colour" hint="The disc palette is always built from this colour's complement.">
+          <Field label="Background colour" hint="The disc palette is derived from this colour — see Disc colour below.">
             <div className="color-row">
               <input
                 type="color"
@@ -332,6 +382,26 @@ export function App() {
             </div>
           </Field>
 
+          <Field
+            label="Disc colour"
+            hint={HARMONIES.find((h) => h.id === harmony)?.blurb ?? ''}
+          >
+            <div className="chips">
+              {HARMONIES.map((h) => (
+                <button
+                  key={h.id}
+                  type="button"
+                  className={`chip ${harmony === h.id ? 'active' : ''}`}
+                  onClick={() => harmony !== h.id && set({ harmony: h.id })}
+                  disabled={exporting}
+                  title={h.blurb}
+                >
+                  {h.name}
+                </button>
+              ))}
+            </div>
+          </Field>
+
           <Field label="Technique" hint="Same song, same colours — only the method changes.">
             <div className="engines">
               {ENGINES.map((e) => (
@@ -339,7 +409,7 @@ export function App() {
                   key={e.id}
                   type="button"
                   className={`engine ${engineId === e.id ? 'active' : ''}`}
-                  onClick={() => set({ engineId: e.id })}
+                  onClick={() => selectEngine(e.id)}
                   disabled={!features || exporting}
                   title={e.blurb}
                 >
@@ -347,6 +417,62 @@ export function App() {
                   <span>{e.blurb}</span>
                 </button>
               ))}
+            </div>
+          </Field>
+
+          <Field label="Style" hint="Structurally different looks, not just different numbers.">
+            <div className="chips">
+              <button
+                type="button"
+                className={`chip ${tuning.variant < 0 ? 'active' : ''}`}
+                onClick={() => selectVariant(-1)}
+                disabled={!features || exporting}
+                title="Let the seed pick — reseeding walks through the styles."
+              >
+                Auto{tuning.variant < 0 && art ? ` · ${variantName}` : ''}
+              </button>
+              {ENGINE_BY_ID[engineId].variants.map((name, i) => (
+                <button
+                  key={name}
+                  type="button"
+                  className={`chip ${tuning.variant === i ? 'active' : ''}`}
+                  onClick={() => selectVariant(i)}
+                  disabled={!features || exporting}
+                >
+                  {name}
+                </button>
+              ))}
+            </div>
+          </Field>
+
+          <Field
+            label="Variation"
+            hint="Centre means “whatever the song asked for”. Drag to take over."
+          >
+            <div className="tuning">
+              {TUNING_SLIDERS.map((s) => (
+                <div className="tune-row" key={s.key}>
+                  <label title={s.hint}>{s.label}</label>
+                  <input
+                    type="range"
+                    min={-100}
+                    max={100}
+                    value={Math.round(tuning[s.key] * 100)}
+                    disabled={!features || exporting}
+                    onChange={(e) => setTune(s.key, Number(e.target.value) / 100)}
+                    className={`range ${tuning[s.key] === 0 ? 'neutral' : ''}`}
+                  />
+                  <code>{tuning[s.key] === 0 ? 'song' : fmtNudge(tuning[s.key])}</code>
+                </div>
+              ))}
+              <button
+                type="button"
+                className="btn small"
+                disabled={!features || exporting || isNeutral(tuning)}
+                onClick={() => set({ tuning: { ...NEUTRAL_TUNING, variant: tuning.variant } })}
+              >
+                Reset to song
+              </button>
             </div>
           </Field>
 
@@ -366,14 +492,19 @@ export function App() {
             </div>
           </Field>
 
-          <Field label={`Disc speed — ${rpm} rpm`} hint="How fast the record turns.">
+          <Field
+            label={`Disc speed — ${rpm.toFixed(1)} rpm`}
+            hint={`Logarithmic: ${RPM.default} rpm sits mid-slider, ${RPM.max} is the ceiling.`}
+          >
             <input
               type="range"
-              min={4}
-              max={78}
-              value={rpm}
+              min={0}
+              max={100}
+              value={Math.round(rpmToSlider(rpm) * 100)}
               disabled={exporting}
-              onChange={(e) => set({ rpm: Number(e.target.value) }, 'rpm')}
+              onChange={(e) =>
+                set({ rpm: round1(rpmFromSlider(Number(e.target.value) / 100)) }, 'rpm')
+              }
               className="range"
             />
           </Field>
@@ -456,6 +587,10 @@ function Fingerprint({ features }: { features: AudioFeatures }) {
 
 const bar = (v: number) => '▮'.repeat(Math.max(1, Math.round(v * 8))).padEnd(8, '▯');
 const pct = (v: number) => `${Math.round(v * 100)}%`;
+const round1 = (v: number) => Math.round(v * 10) / 10;
+const fmtNudge = (v: number) => `${v > 0 ? '+' : ''}${Math.round(v * 100)}`;
+const isNeutral = (t: Tuning) =>
+  TUNING_SLIDERS.every((s) => t[s.key] === 0);
 
 function fmt(seconds: number): string {
   const s = Math.floor(seconds % 60);
