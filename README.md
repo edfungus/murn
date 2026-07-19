@@ -4,6 +4,8 @@ Turns an audio file into a square, Instagram-ready MP4 with a spinning record di
 The disc artwork is generated from the song itself, so every track gets its own
 picture — but they all come out looking like they belong to the same artist.
 
+**Live:** https://edfungus.github.io/murn/
+
 ```bash
 yarn install
 yarn start        # http://localhost:5180
@@ -95,6 +97,23 @@ Preview and export call the same `drawFrame`, so what you see is what you get.
 
 The other half of the signature lives in `LAYOUT` (`src/render/compose.ts`) — disc
 size, type placement, mark opacity. Constant across every video by design.
+
+## Deploy (GitHub Pages)
+
+The whole app is client-side, so a static build is all Pages needs — no Actions
+workflow, no backend.
+
+```bash
+yarn pages        # builds into docs/ (same as `yarn build`)
+git add docs && git commit -m "Update Pages build" && git push
+```
+
+Then, once per repo, in **Settings → Pages**: set **Source** to *Deploy from a
+branch*, branch `main`, folder `/docs`. Every time you push an updated `docs/`,
+Pages redeploys it to https://edfungus.github.io/murn/.
+
+`base` is set to `/murn/` in `vite.config.ts` so assets resolve under that path —
+change it if you rename the repo or move to a custom domain.
 
 ## Notes
 

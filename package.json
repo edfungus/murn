@@ -8,6 +8,7 @@
     "start": "vite",
     "dev": "vite",
     "build": "vite build",
+    "pages": "vite build",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit"
   },
